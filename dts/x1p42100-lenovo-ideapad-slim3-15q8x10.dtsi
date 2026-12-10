@@ -250,9 +250,11 @@
  * (0 dB) and the WSA digital volume at -3 dB. That is the same speaker
  * limit upstream ships on the T14s and the ThinkBook.
  *
- * Internal mics are the VA-macro DMICs. They need the VA macro's own mic
- * bias as well as the WCD bias; without "VA MIC BIAS1" they are unpowered.
- * Two mics, as on the T14s, not the CRD's four.
+ * Internal mics are the VA-macro DMICs. They are powered by LDO1_B
+ * (vreg_l1b_1p8), which is the VA macro's "vdd-micb" supply; Windows votes
+ * LDO1_B for the codec as its only mic rail. "MIC BIAS3" and "VA MIC BIAS1"
+ * are WCD9385 widgets and never turn LDO1_B on, so with them the DMICs
+ * record exact digital zeros. Two mics, as on the T14s, not the CRD's four.
  *
  * The card name selects the DSP topology (qcom/x1e80100/<model>-tplg.bin).
  * debondragon-support installs the T14s topology under that name. It has no
@@ -266,10 +268,8 @@
 			"IN1_HPHL", "HPHL_OUT",
 			"IN2_HPHR", "HPHR_OUT",
 			"AMIC2", "MIC BIAS2",
-			"VA DMIC0", "MIC BIAS3",
-			"VA DMIC1", "MIC BIAS3",
-			"VA DMIC0", "VA MIC BIAS1",
-			"VA DMIC1", "VA MIC BIAS1",
+			"VA DMIC0", "vdd-micb",
+			"VA DMIC1", "vdd-micb",
 			"TX SWR_INPUT1", "ADC2_OUTPUT";
 
 	/delete-node/ displayport-0-dai-link;
@@ -294,8 +294,18 @@
 	};
 };
 
+/*
+ * Each WSA8845 has its own shutdown line, as on the CRD: the left amp's SD_N
+ * is LPASS LPI gpio 12 (spkr_01_sd_n), the right amp's is LPI gpio 13
+ * (spkr_23_sd_n). With gpio 12 on both, the right amp stays in shutdown and
+ * never attaches to swr0, so the right speaker is silent. Windows drives
+ * both lines (codec GPIOs TLMM 204/205 = LPI 12/13).
+ */
 &swr0 {
 	status = "okay";
+
+	pinctrl-0 = <&wsa_swr_active>, <&spkr_01_sd_n_active>,
+		    <&spkr_23_sd_n_active>;
 };
 
 &swr3 {
@@ -308,6 +318,7 @@
 };
 
 &left_tweeter {
+	reset-gpios = <&lpass_tlmm 13 GPIO_ACTIVE_LOW>;
 	sound-name-prefix = "SpkrRight";
 };
 
