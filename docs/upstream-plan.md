@@ -11,14 +11,16 @@ be searched there by hand before anything is sent.
 
 ## 1. Baseline and what DebOnDragon changes
 
-DebOnDragon builds **unmodified Linux v7.2** (`KERNEL_REF=v7.2`). There
-are **no kernel source patches**. Everything kernel-side is:
+DebOnDragon builds **Linux v7.2** (`KERNEL_REF=v7.2`) with one small board
+allowlist patch (`kernel/patches/0001-firmware-qcom-scm-allowlist-ideapad-slim3-15q8x10.patch`
+to enable QSEECOM / UEFI variables and the PMK8350 RTC). Everything kernel-side is:
 
 | DebOnDragon change | Where | Upstream class |
 |---|---|---|
 | Board devicetree (`dts/*.dtsi`, `*.dts`) | added to `arch/arm64/boot/dts/qcom` at build time | Board-specific DT addition (needs rework, §3) |
 | `-speakers` board file | `dts/...-speakers.dts` | Same hardware as the default board (kept so an old `DEBONDRAGON_DTB` still boots). Upstream gets one board file |
-| Config fragment (`kernel/debondragon.config`) | distro kernel config | Distro configuration. Checked against linux-next `arch/arm64/configs/defconfig`: every driver of the verified hardware is enabled there directly or selected by one that is, except `MMC_SDHCI_PCI` (BayHub SD reader, untested; an `arm64: defconfig` patch once it's verified). The rest (tethering, DP AUX chardev, lockup detectors, EC module) is DebOnDragon's choice |
+| QSEECOM allowlist patch | `kernel/patches/` | Single-line `qcom_scm_qseecom_allowlist[]` addition (submitted with/after board DT) |
+| Config fragment (`kernel/debondragon.config`) | distro kernel config | Distro configuration. Checked against linux-next `arch/arm64/configs/defconfig`: every driver of the verified hardware is enabled there directly or selected by one that is, except `MMC_SDHCI_PCI` (SD reader, GL9750/BayHub; an `arm64: defconfig` patch once card I/O is verified). The rest (tethering, Bluetooth profiles, DP AUX chardev, lockup detectors, EC module) is DebOnDragon's choice |
 | Kernel command line `clk_ignore_unused pd_ignore_unused regulator_ignore_unused` | GRUB | **Temporary workaround**, must be understood and dropped (§4, B2) |
 | `video=HDMI-A-1:d` for old kernels | GRUB | Workaround for broken DTBs; obsolete once the fixed DT is upstream |
 | EC driver blacklist (`qcom_hamoa_ec`) | modprobe.d | The EC node must not go upstream (protocol mismatch, §4, B8) |

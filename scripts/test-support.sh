@@ -294,4 +294,89 @@ expect "fan probe does not write modern-standby or the trip register" \
 expect "fan probe does not send a temperature report" \
 	"$(printf '%s\n' "$probe" | grep -c 'w5@0x76 0x20')" 0
 
+# --- DTB sync (NVMe2 opt-in and local fixup hooks) --------------------------
+expect "shipped defaults set DEBONDRAGON_NVME2=off" \
+	"$(grep -c '^DEBONDRAGON_NVME2=off$' "$root/etc/default/debondragon")" 1
+expect "shipped defaults set DEBONDRAGON_VOLKEYS=auto" \
+	"$(grep -c '^DEBONDRAGON_VOLKEYS=auto$' "$root/etc/default/debondragon")" 1
+expect "volkeys reads DEBONDRAGON_VOLKEYS=off from defaults file" \
+	"$(printf 'DEBONDRAGON_VOLKEYS=off\n' > "$tmp/vk-default" && \
+		VK="$root/usr/local/sbin/debondragon-volkeys" DEBONDRAGON_DEFAULT="$tmp/vk-default" \
+		python3 -c 'import importlib.machinery, importlib.util, os; loader=importlib.machinery.SourceFileLoader("vk", os.environ["VK"]); spec=importlib.util.spec_from_loader("vk", loader); m=importlib.util.module_from_spec(spec); loader.exec_module(m); print(m.read_volkeys_mode())')" \
+	off
+
+mkdir -p "$tmp/dtb-bin" "$tmp/dtb-boot" "$tmp/dtb-lib/linux-image-7.2.0-debondragon-7/qcom" "$tmp/dtb-fixups.d"
+: > "$tmp/dtb-boot/vmlinuz-7.2.0-debondragon-7"
+printf 'dtb-bytes\n' > "$tmp/dtb-lib/linux-image-7.2.0-debondragon-7/qcom/x1p42100-lenovo-ideapad-slim3-15q8x10.dtb"
+cat > "$tmp/dtb-bin/fdtget" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+cat > "$tmp/dtb-bin/fdtput" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> '$tmp/fdtput.log'
+EOF
+chmod 755 "$tmp/dtb-bin/fdtget" "$tmp/dtb-bin/fdtput"
+
+cat > "$tmp/dtb-default" <<'EOF'
+DEBONDRAGON_DTB=qcom/x1p42100-lenovo-ideapad-slim3-15q8x10.dtb
+DEBONDRAGON_NVME2=off
+EOF
+: > "$tmp/fdtput.log"
+PATH="$tmp/dtb-bin:$PATH" DEBONDRAGON_DEFAULT="$tmp/dtb-default" \
+	DEBONDRAGON_BOOT="$tmp/dtb-boot" DEBONDRAGON_LIBDIR="$tmp/dtb-lib" \
+	DEBONDRAGON_DTB_FIXUPS="$tmp/dtb-fixups.d" \
+	"$root/usr/local/sbin/debondragon-dtb-sync" 2>/dev/null
+expect "dtb-sync off leaves pcie3 untouched" "$(wc -l < "$tmp/fdtput.log")" 0
+
+cat > "$tmp/dtb-fixups.d/10-test.sh" <<EOF
+#!/bin/sh
+printf 'hook-ran\n' >> "\$1"
+printf '%s\n' "\$2" > '$tmp/hook.log'
+EOF
+cat > "$tmp/dtb-fixups.d/20-ignored.sh" <<EOF
+#!/bin/sh
+printf 'bad\n' > '$tmp/hook-ignored.log'
+EOF
+chmod 755 "$tmp/dtb-fixups.d/10-test.sh"
+chmod 644 "$tmp/dtb-fixups.d/20-ignored.sh"
+cat > "$tmp/dtb-default" <<'EOF'
+DEBONDRAGON_DTB=qcom/x1p42100-lenovo-ideapad-slim3-15q8x10.dtb
+DEBONDRAGON_NVME2=on
+EOF
+: > "$tmp/fdtput.log"
+PATH="$tmp/dtb-bin:$PATH" DEBONDRAGON_DEFAULT="$tmp/dtb-default" \
+	DEBONDRAGON_BOOT="$tmp/dtb-boot" DEBONDRAGON_LIBDIR="$tmp/dtb-lib" \
+	DEBONDRAGON_DTB_FIXUPS="$tmp/dtb-fixups.d" \
+	"$root/usr/local/sbin/debondragon-dtb-sync" 2>/dev/null
+expect "dtb-sync on enables pcie3 controller" \
+	"$(grep -c '/soc@0/pcie@1bd0000 status okay$' "$tmp/fdtput.log")" 1
+expect "dtb-sync on enables pcie3 PHY" \
+	"$(grep -c '/soc@0/phy@1bd4000 status okay$' "$tmp/fdtput.log")" 1
+expect "dtb-sync runs executable fixup hooks before copying default DTB" \
+	"$(grep -c '^hook-ran$' "$tmp/dtb-boot/dtb/debondragon.dtb")" 1
+expect "dtb-sync passes kernel release to fixup hook" \
+	"$(cat "$tmp/hook.log")" "7.2.0-debondragon-7"
+expect "dtb-sync skips non-executable files in dtb-fixups.d" \
+	"$([ ! -e "$tmp/hook-ignored.log" ] && echo skipped)" skipped
+
+# --- desktop, DM, packaging, and ISO fixes ---------------------------------
+tp_conf=$root/etc/X11/xorg.conf.d/40-debondragon-touchpad.conf
+expect "Xorg touchpad tap-to-click config exists" "$([ -f "$tp_conf" ] && echo yes)" yes
+expect "Xorg touchpad config enables tapping" "$(grep -c 'Option "Tapping" "on"' "$tp_conf")" 1
+sddm_dropin=$root/usr/lib/systemd/system/sddm.service.d/debondragon-plymouth.conf
+expect "SDDM plymouth ordering drop-in exists" "$([ -f "$sddm_dropin" ] && echo yes)" yes
+expect "SDDM drop-in orders after plymouth-quit" \
+	"$(grep -c '^After=plymouth-quit\.service$' "$sddm_dropin")" 1
+expect "debondragon-support depends on device-tree-compiler" \
+	"$(grep -c '^Depends:.*device-tree-compiler' "$here/support/build-support-deb.sh")" 1
+expect "postinst repairs non-root ownership" \
+	"$(grep -c 'chown root:root "\$p"' "$here/support/build-support-deb.sh")" 1
+expect "postinst switches regulatory.db to upstream" \
+	"$(grep -c 'update-alternatives --set regulatory.db /lib/firmware/regulatory.db-upstream' "$here/support/build-support-deb.sh")" 1
+expect "initramfs modules use phy_snps_eusb2" \
+	"$(grep -cx 'phy_snps_eusb2' "$here/iso/overlay/etc/initramfs-tools/modules")" 1
+expect "initramfs modules drop stale phy_qcom_snps_eusb2" \
+	"$(grep -cx 'phy_qcom_snps_eusb2' "$here/iso/overlay/etc/initramfs-tools/modules")" 0
+
 exit $fail

@@ -40,8 +40,8 @@ Architecture: all
 Maintainer: DebOnDragon <noreply@users.noreply.github.com>
 Section: admin
 Priority: optional
-Depends: grub-common, dpkg (>= 1.17), alsa-ucm-conf (>= 1.2.14), python3, i2c-tools
-Recommends: usbutils, pciutils, pulseaudio | pipewire-pulse, alsa-utils
+Depends: grub-common, dpkg (>= 1.17), alsa-ucm-conf (>= 1.2.14), python3, i2c-tools, device-tree-compiler
+Recommends: usbutils, pciutils, pipewire-pulse | pulseaudio, pulseaudio-utils, alsa-utils
 Description: Lenovo IdeaPad Slim 3 15Q8X10 (83N3) boot integration and tools
  Keeps one devicetree per DebOnDragon kernel in /boot/dtb, loads it from
  GRUB (default entries use the newest kernel's devicetree; a "DebOnDragon
@@ -64,6 +64,25 @@ cat > "$pkg/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
+	# Earlier ISOs copied overlay directories with UID 1001 ownership onto / and
+	# /etc, breaking systemd-tmpfiles ("unsafe path transition"). Repair here.
+	fixed_owner=0
+	for p in / /etc /etc/initramfs-tools /etc/initramfs-tools/modules \
+		/etc/calamares /etc/calamares/modules /etc/calamares/modules/packages.conf; do
+		if [ -e "$p" ] && [ "$(stat -c %u "$p")" != 0 ]; then
+			chown root:root "$p"
+			fixed_owner=1
+		fi
+	done
+	if [ "$fixed_owner" = 1 ] && [ -d /run/systemd/system ]; then
+		systemd-tmpfiles --create 2>/dev/null || true
+	fi
+	# Series 6/7 kernels only trust the upstream wireless-regdb X.509 key.
+	if [ -e /lib/firmware/regulatory.db-upstream ] && command -v update-alternatives >/dev/null; then
+		if update-alternatives --query regulatory.db 2>/dev/null | grep -qx 'Value: /lib/firmware/regulatory.db-debian'; then
+			update-alternatives --set regulatory.db /lib/firmware/regulatory.db-upstream >/dev/null || true
+		fi
+	fi
 	/usr/local/sbin/debondragon-dtb-sync || true
 	if [ -e /boot/grub/grub.cfg ] && command -v update-grub >/dev/null; then
 		update-grub

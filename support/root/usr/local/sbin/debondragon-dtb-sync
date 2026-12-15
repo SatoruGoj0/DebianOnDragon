@@ -7,18 +7,25 @@
 # (42_debondragon_kernels), so rolling back a kernel also rolls back its DTB.
 # Called from /etc/kernel/postinst.d and postrm.d and by debondragon-support.
 set -e
-[ -r /etc/default/debondragon ] && . /etc/default/debondragon
+defaults=${DEBONDRAGON_DEFAULT:-/etc/default/debondragon}
+boot=${DEBONDRAGON_BOOT:-/boot}
+libdir=${DEBONDRAGON_LIBDIR:-/usr/lib}
+fixups_dir=${DEBONDRAGON_DTB_FIXUPS:-/etc/debondragon/dtb-fixups.d}
+
+# shellcheck source=/dev/null
+[ -r "$defaults" ] && . "$defaults"
 [ "${DEBONDRAGON_DTB:-none}" = none ] && exit 0
 
 # Kernels older than the selected board variant (e.g. -speakers) don't ship
 # it; they keep the base board so they stay bootable for rollback.
 base=qcom/x1p42100-lenovo-ideapad-slim3-15q8x10.dtb
 
-mkdir -p /boot/dtb
+mkdir -p "$boot/dtb"
 newest=""
-for dir in /usr/lib/linux-image-*; do
-	release=${dir#/usr/lib/linux-image-}
-	[ -e "/boot/vmlinuz-$release" ] || continue
+for dir in "$libdir"/linux-image-*; do
+	[ -d "$dir" ] || continue
+	release=${dir#"$libdir"/linux-image-}
+	[ -e "$boot/vmlinuz-$release" ] || continue
 	if [ -f "$dir/$DEBONDRAGON_DTB" ]; then
 		src=$dir/$DEBONDRAGON_DTB
 	elif [ -f "$dir/$base" ]; then
@@ -27,21 +34,42 @@ for dir in /usr/lib/linux-image-*; do
 	else
 		continue
 	fi
-	cp "$src" "/boot/dtb/debondragon-$release.dtb"
+	dst=$boot/dtb/debondragon-$release.dtb
+	cp "$src" "$dst"
+	if [ "${DEBONDRAGON_NVME2:-off}" = on ]; then
+		if ! command -v fdtput >/dev/null 2>&1 || ! command -v fdtget >/dev/null 2>&1; then
+			echo "debondragon-dtb-sync: DEBONDRAGON_NVME2=on requires device-tree-compiler (fdtput/fdtget)" >&2
+			exit 1
+		fi
+		for node in /soc@0/pcie@1bd0000 /soc@0/phy@1bd4000; do
+			if fdtget -l "$dst" "$node" >/dev/null 2>&1; then
+				fdtput -t s "$dst" "$node" status okay
+			else
+				echo "debondragon-dtb-sync: warning: $node not found in $release" >&2
+			fi
+		done
+		echo "debondragon-dtb-sync: enabled second NVMe slot (pcie3) in $release" >&2
+	fi
+	if [ -d "$fixups_dir" ]; then
+		for hook in "$fixups_dir"/*; do
+			[ -f "$hook" ] && [ -x "$hook" ] || continue
+			"$hook" "$dst" "$release"
+		done
+	fi
 	if [ -z "$newest" ] || dpkg --compare-versions "$release" gt "$newest"; then
 		newest=$release
 	fi
 done
 
 # Drop DTBs of kernels that are no longer installed.
-for f in /boot/dtb/debondragon-*.dtb; do
+for f in "$boot"/dtb/debondragon-*.dtb; do
 	[ -e "$f" ] || continue
-	release=${f#/boot/dtb/debondragon-}
+	release=${f#"$boot"/dtb/debondragon-}
 	release=${release%.dtb}
-	[ -e "/boot/vmlinuz-$release" ] || rm -f "$f"
+	[ -e "$boot/vmlinuz-$release" ] || rm -f "$f"
 done
 
 if [ -n "$newest" ]; then
-	cp "/boot/dtb/debondragon-$newest.dtb" /boot/dtb/debondragon.dtb
+	cp "$boot/dtb/debondragon-$newest.dtb" "$boot/dtb/debondragon.dtb"
 	echo "debondragon-dtb-sync: default devicetree is from $newest" >&2
 fi

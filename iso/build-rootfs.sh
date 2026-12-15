@@ -23,16 +23,27 @@ rm -rf "$root"
 debootstrap --arch=arm64 --variant=minbase "$DEBIAN_SUITE" "$root" "$DEBIAN_MIRROR"
 
 rm -f "$root/etc/apt/sources.list"
+mkdir -p "$root/etc/apt/sources.list.d" "$root/etc/apt/preferences.d"
 cat > "$root/etc/apt/sources.list.d/debian.sources" <<EOF
 Types: deb
 URIs: $DEBIAN_MIRROR
-Suites: $DEBIAN_SUITE $DEBIAN_SUITE-updates
+Suites: $DEBIAN_SUITE $DEBIAN_SUITE-updates $DEBIAN_SUITE-backports
 Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 
 Types: deb
 URIs: http://security.debian.org/debian-security
 Suites: $DEBIAN_SUITE-security
 Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+
+cat > "$root/etc/apt/preferences.d/debondragon-mesa" <<EOF
+# Adreno X1-45 GPU acceleration needs Mesa >= 26.x (trixie ships 25.0.7,
+# which falls back to software rendering).
+Package: src:mesa
+Pin: release n=$DEBIAN_SUITE-backports
+Pin-Priority: 500
 EOF
 
 mount -t proc proc "$root/proc"
@@ -48,15 +59,19 @@ chmod 755 "$root/usr/sbin/policy-rc.d"
 echo debondragon > "$root/etc/hostname"
 printf '127.0.0.1\tlocalhost\n127.0.1.1\tdebondragon\n::1\tlocalhost ip6-localhost ip6-loopback\n' > "$root/etc/hosts"
 
-# Image-only files (installer and initramfs configuration). Board
-# integration and tools come from the debondragon-support package below.
-cp -a "$here/iso/overlay/." "$root/"
+# Image-only files (installer and initramfs configuration). Copy explicitly as
+# root:root so checkout ownership (e.g. UID 1001 in CI) never leaks onto / or /etc.
+overlay=$here/iso/overlay
+while IFS= read -r d; do
+	install -d -o 0 -g 0 -m 0755 "$root/${d#"$overlay/"}"
+done < <(find "$overlay" -mindepth 1 -type d | sort)
+while IFS= read -r f; do
+	install -D -o 0 -g 0 -m 0644 "$f" "$root/${f#"$overlay/"}"
+done < <(find "$overlay" -type f | sort)
 
 in_root apt-get update
-# Linux can't write UEFI variables on the 83N3 (QSEECOM isn't enabled for
-# it: "qseecom: untested machine, skipping"), so GRUB package upgrades must
-# not try to update NVRAM. The boot entry is created once from Windows
-# (windows/Add-DebianBootEntry.ps1).
+# Keep NVRAM untouched during live image builds and unattended GRUB package
+# upgrades (Add-DebianBootEntry.ps1 creates the boot entry from Windows).
 echo 'grub-efi-arm64 grub2/update_nvram boolean false' | chroot "$root" debconf-set-selections
 # confold: keep our overlay versions of conffiles (e.g. initramfs modules).
 grep -vE '^[[:space:]]*(#|$)' "$here/iso/packages.list" | xargs \
@@ -69,6 +84,9 @@ mkdir -p "$root/tmp/support"
 cp "$work"/support-deb/debondragon-support_*_all.deb "$root/tmp/support/"
 in_root sh -c 'dpkg -i /tmp/support/debondragon-support_*_all.deb'
 rm -rf "$root/tmp/support"
+
+# Series 6/7 kernels only trust the upstream wireless-regdb X.509 key.
+in_root update-alternatives --set regulatory.db /lib/firmware/regulatory.db-upstream
 
 # Only acts when the kernel command line has "debondragon.log".
 in_root systemctl enable debondragon-bootlog.service
@@ -90,6 +108,14 @@ test -f "$root/boot/dtb/debondragon.dtb" || { echo "board dtb was not installed"
 # conffile; Debian's version aborts the install (apt-get error 100).
 grep -q try_remove "$root/etc/calamares/modules/packages.conf" ||
 	{ echo "Calamares packages.conf override was replaced" >&2; exit 1; }
+in_root dpkg-query -W -f='${Version}\n' libgl1-mesa-dri | grep -q '~bpo' ||
+	{ echo "libgl1-mesa-dri was not installed from $DEBIAN_SUITE-backports" >&2; exit 1; }
+in_root update-alternatives --query regulatory.db | grep -qx 'Value: /lib/firmware/regulatory.db-upstream' ||
+	{ echo "regulatory.db alternative is not set to upstream" >&2; exit 1; }
+for p in / /etc /etc/initramfs-tools /etc/initramfs-tools/modules /etc/calamares/modules/packages.conf; do
+	owner=$(stat -c '%u:%g' "$root$p")
+	[ "$owner" = "0:0" ] || { echo "$p has wrong ownership: $owner (expected 0:0)" >&2; exit 1; }
+done
 in_root update-initramfs -u -k "$kver"
 
 in_root apt-get clean

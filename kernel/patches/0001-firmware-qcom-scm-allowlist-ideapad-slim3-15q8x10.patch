@@ -1,0 +1,18 @@
+From: DebOnDragon <noreply@users.noreply.github.com>
+Subject: [PATCH] firmware: qcom: scm: Allowlist Lenovo IdeaPad Slim 3 15Q8X10 for QSEECOM
+
+Enable QSEECOM (uefisecapp) on the Lenovo IdeaPad Slim 3 15Q8X10 (83N3) so
+Linux exposes UEFI variables in efivarfs and probes the PMK8350 RTC
+(qcom,uefi-rtc-info). Verified on 83N3 hardware (82 variables in efivarfs
+and /dev/rtc0 setting system time before NTP).
+
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -2300,6 +2300,7 @@ static const struct of_device_id qcom_scm_qseecom_allowlist[] __maybe_unused = {
+ 	{ .compatible = "huawei,gaokun3" },
+ 	{ .compatible = "lenovo,flex-5g" },
+ 	{ .compatible = "lenovo,ideacentre-mini-01q8x10" },
++	{ .compatible = "lenovo,ideapad-slim3-15q8x10" },
+ 	{ .compatible = "lenovo,thinkbook-16" },
+ 	{ .compatible = "lenovo,thinkpad-t14s" },
+ 	{ .compatible = "lenovo,thinkpad-x13s", },

@@ -40,6 +40,17 @@ KEY_VOLUMEUP = 115
 EV_KEY = 0x01
 VOL_KEYS = (KEY_MUTE, KEY_VOLUMEDOWN, KEY_VOLUMEUP)
 INTERNAL_BUS = "a84000.i2c"
+NATIVE_VOLKEY_DESKTOPS = frozenset({
+    "kde",
+    "plasma",
+    "plasmawayland",
+    "gnome",
+    "x-cinnamon",
+    "cinnamon",
+    "mate",
+    "budgie",
+    "lxqt",
+})
 
 # struct input_event on arm64/amd64: two 64-bit time fields, then type,
 # code, value.
@@ -143,6 +154,49 @@ def uid_from_login(seat_text, session_text):
     return uid
 
 
+def read_volkeys_mode(path=None):
+    env_mode = os.environ.get("DEBONDRAGON_VOLKEYS_MODE")
+    if env_mode is not None:
+        return env_mode.strip().lower() or "auto"
+    if path is None:
+        path = os.environ.get("DEBONDRAGON_DEFAULT", "/etc/default/debondragon")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("DEBONDRAGON_VOLKEYS="):
+                    val = line.split("=", 1)[1].split("#", 1)[0].strip()
+                    val = val.strip("\"'").strip().lower()
+                    return val or "auto"
+    except OSError:
+        pass
+    return "auto"
+
+
+def desktop_handles_volkeys(desktop):
+    if not desktop:
+        return False
+    return any(
+        part.strip().lower() in NATIVE_VOLKEY_DESKTOPS
+        for part in desktop.split(":")
+    )
+
+
+def target_for_login(seat_text, session_text, mode="auto"):
+    mode_norm = (mode or "auto").strip().lower()
+    if mode_norm == "off":
+        return None, "disabled"
+    uid = uid_from_login(seat_text, session_text)
+    if uid is None:
+        return None, "no_seat"
+    desktop = _prop(session_text, "Desktop") or ""
+    if mode_norm == "auto" and desktop_handles_volkeys(desktop):
+        return None, f"native:{desktop}"
+    return uid, None
+
+
 def selftest():
     assert wants_device({KEY_MUTE, KEY_VOLUMEDOWN, KEY_VOLUMEUP})
     assert not wants_device({KEY_MUTE, KEY_A})
@@ -181,6 +235,22 @@ def selftest():
     assert uid_from_login("ActiveSession=\n", wayland) is None
     assert uid_from_login(seat, "User=1000\nClass=user\nActive=no\n") is None
     assert uid_from_login(seat, "User=0\nClass=user\nActive=yes\n") is None
+    assert desktop_handles_volkeys("KDE")
+    assert desktop_handles_volkeys("plasma")
+    assert desktop_handles_volkeys("GNOME")
+    assert desktop_handles_volkeys("ubuntu:GNOME")
+    assert not desktop_handles_volkeys("XFCE")
+    assert not desktop_handles_volkeys("Hyprland")
+    assert not desktop_handles_volkeys("")
+    assert target_for_login(seat, wayland + "Desktop=Hyprland\n", "auto") == (1000, None)
+    assert target_for_login(seat, wayland + "Desktop=XFCE\n", "auto") == (1000, None)
+    assert target_for_login(seat, wayland, "auto") == (1000, None)
+    assert target_for_login(seat, wayland + "Desktop=KDE\n", "auto") == (None, "native:KDE")
+    assert target_for_login(seat, wayland + "Desktop=plasma\n", "auto") == (None, "native:plasma")
+    assert target_for_login(seat, wayland + "Desktop=ubuntu:GNOME\n", "auto") == (None, "native:ubuntu:GNOME")
+    assert target_for_login(seat, wayland + "Desktop=KDE\n", "on") == (1000, None)
+    assert target_for_login(seat, wayland + "Desktop=Hyprland\n", "off") == (None, "disabled")
+    assert target_for_login(seat, manager, "auto") == (None, "no_seat")
     print("ok")
 
 
@@ -189,6 +259,7 @@ def log(msg):
 
 
 _other_open_errors = set()
+_last_skip_reason = None
 
 
 def report_denied(paths, already):
@@ -281,25 +352,36 @@ def loginctl_show(kind, ident, *props):
     return out.stdout
 
 
-def session_uid():
-    """Uid from `loginctl show-seat seat0 -p ActiveSession` and that session."""
+def session_target(mode=None):
+    """Return (uid, skip_reason) for seat0's ActiveSession."""
+    if mode is None:
+        mode = read_volkeys_mode()
+    if mode == "off":
+        return None, "disabled"
     seat_text = os.environ.get("DEBONDRAGON_VOLKEYS_SEAT_SHOW")
     if seat_text is None:
         seat_text = loginctl_show("seat", "seat0", "ActiveSession")
     if not seat_text:
-        return None
+        return None, "no_seat"
     sid = _prop(seat_text, "ActiveSession")
     if not sid:
-        return None
+        return None, "no_seat"
     session_text = os.environ.get("DEBONDRAGON_VOLKEYS_SESSION_SHOW")
     if session_text is None:
-        session_text = loginctl_show("session", sid, "User", "Class", "Active")
+        session_text = loginctl_show("session", sid, "User", "Class", "Active", "Desktop")
     if session_text is None:
-        return None
-    return uid_from_login(seat_text, session_text)
+        return None, "no_seat"
+    return target_for_login(seat_text, session_text, mode=mode)
+
+
+def session_uid():
+    """Uid from `loginctl show-seat seat0 -p ActiveSession` and that session."""
+    uid, _ = session_target(mode="on")
+    return uid
 
 
 def apply_action(args):
+    global _last_skip_reason
     cmd = ["pactl", *args]
     kwargs = {
         "check": False,
@@ -307,10 +389,20 @@ def apply_action(args):
         "stderr": subprocess.DEVNULL,
     }
     if os.geteuid() == 0:
-        uid = session_uid()
+        uid, skip_reason = session_target()
         if uid is None:
-            log("no active seat; mute and volume were not applied")
+            if skip_reason == "no_seat":
+                _last_skip_reason = None
+                log("no active seat; mute and volume were not applied")
+            elif skip_reason != _last_skip_reason:
+                _last_skip_reason = skip_reason
+                if skip_reason == "disabled":
+                    log("disabled by DEBONDRAGON_VOLKEYS=off")
+                elif skip_reason and skip_reason.startswith("native:"):
+                    desktop = skip_reason.split(":", 1)[1]
+                    log(f"skipping volume keys: {desktop} handles them natively")
             return
+        _last_skip_reason = None
         try:
             pw = pwd.getpwuid(uid)
         except KeyError:
@@ -328,6 +420,8 @@ def apply_action(args):
             "XDG_RUNTIME_DIR": runtime,
             "DBUS_SESSION_BUS_ADDRESS": f"unix:path={runtime}/bus",
         }
+    elif read_volkeys_mode() == "off":
+        return
     subprocess.run(cmd, **kwargs)
 
 

@@ -1,6 +1,19 @@
-# Unreleased (support 0.5.2)
+# Unreleased (kernel series 7, support 0.6.0)
 
-No new kernel. v0.5.0 stays on `9dbf932` (kernel series 6, support 0.5.1).
+Kernel `7.2.0-debondragon-7` (Linux v7.2 + QSEECOM allowlist patch) and `debondragon-support` 0.6.0.
+Series 7 installs beside series 6 (`7.2.0-debondragon-6`) for rollback.
+
+## Issue #8 and #10 fixes
+
+- **Root/etc ownership in the ISO and installed systems**: `iso/build-rootfs.sh` now installs `iso/overlay/` files explicitly as `root:root` instead of `cp -a`, preventing CI checkout UID 1001 from leaking onto `/` and `/etc` (which blocked `systemd-tmpfiles` from creating `/dev/uinput` and `/dev/uhid`). `debondragon-support` 0.6.0 `postinst` also repairs UID ownership on existing installs.
+- **Adreno X1-45 Mesa backport**: `iso/build-rootfs.sh` enables `trixie-backports` and pins `src:mesa` from backports (priority 500) so the ISO ships Mesa 26.x instead of `trixie`'s 25.0.7 software fallback.
+- **Bluetooth headsets and PipeWire**: kernel series 7 adds `CONFIG_BT_RFCOMM`, `CONFIG_BT_BNEP`, `CONFIG_INPUT_UINPUT`, and `CONFIG_UHID`; the ISO switches from `pulseaudio` to `pipewire-audio`, `pulseaudio-utils` (for `pactl`), `libspa-0.2-bluetooth`, and `libldacbt-abr2` for LDAC, HFP headset mics, and AVRCP controls.
+- **`regulatory.db` signature**: `iso/build-rootfs.sh` and `debondragon-support` 0.6.0 switch `update-alternatives` for `regulatory.db` to `/lib/firmware/regulatory.db-upstream` so the kernel accepts the regulatory database signature.
+- **UEFI variables and RTC (QSEECOM allowlist)**: `kernel/patches/0001-firmware-qcom-scm-allowlist-ideapad-slim3-15q8x10.patch` adds `lenovo,ideapad-slim3-15q8x10` to `qcom_scm_qseecom_allowlist[]`, enabling `efivarfs` and the PMK8350 RTC (`/dev/rtc0`).
+- **Second NVMe slot (`pcie3`) and local DTB fixups**: `debondragon-dtb-sync` supports `DEBONDRAGON_NVME2=on` (off by default in `/etc/default/debondragon`) to enable `/soc@0/pcie@1bd0000` and `/soc@0/phy@1bd4000`, plus executable fixup hooks in `/etc/debondragon/dtb-fixups.d/`.
+- **Desktop & boot polish**: `debondragon-volkeys` adds `DEBONDRAGON_VOLKEYS=auto` (default) to skip sessions whose desktop handles volume keys natively (KDE, GNOME) while keeping XFCE/Hyprland handled; Xorg enables touchpad tap-to-click; SDDM gets an `After=plymouth-quit.service` drop-in; `iso/overlay/etc/initramfs-tools/modules` updates `phy_qcom_snps_eusb2` to `phy_snps_eusb2`.
+- **Audio (PR #9)**: fixes the right WSA8845 speaker shutdown GPIO (`lpass_tlmm` 13) and routes internal VA-macro DMICs to `vdd-micb` (LDO1_B).
+- **License (#10)**: adds a root `LICENSE` file (BSD-3-Clause, matching `dts/`; `apps/earbuds/` stays `GPL-3.0-or-later`).
 
 ## Fingerprint reader
 

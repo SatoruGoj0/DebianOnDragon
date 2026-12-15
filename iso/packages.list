@@ -80,12 +80,15 @@ fonts-noto-color-emoji
 adwaita-icon-theme
 firefox-esr
 
-# Sound. XFCE's mixer plugin pulls a sound server, but the Qualcomm card
-# stays silent without alsa-ucm-conf (the codec sequences the 83N3 profile
-# includes) and without aplay/arecord there is no way to test it.
-# python3 runs debondragon-volkeys (mute / volume). The panel plugin is the
-# volume icon; the keys themselves are handled by debondragon-volkeys.
-pulseaudio
+# Sound. PipeWire provides the audio server, WirePlumber, and ALSA/Pulse
+# compatibility layers; pulseaudio-utils provides pactl for debondragon-volkeys
+# and debondragon-pulse-refresh; libspa-0.2-bluetooth and libldacbt-abr2 add
+# Bluetooth headset audio (LDAC, HFP mic). alsa-ucm-conf and alsa-utils bring
+# the codec sequences and aplay/arecord. python3 runs debondragon-volkeys.
+pipewire-audio
+pulseaudio-utils
+libspa-0.2-bluetooth
+libldacbt-abr2
 alsa-ucm-conf
 alsa-utils
 python3

@@ -9,7 +9,7 @@ nvme
 # USB sticks (live medium) and USB keyboards
 phy_qcom_qmp_combo
 phy_qcom_qmp_usb
-phy_qcom_snps_eusb2
+phy_snps_eusb2
 phy_qcom_eusb2_repeater
 phy_nxp_ptn3222
 dwc3

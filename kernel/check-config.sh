@@ -80,5 +80,13 @@ forbid CONFIG_PANIC_ON_OOPS              "an oops must not reboot"
 # Wi-Fi, Bluetooth
 need CONFIG_ATH12K               m "WCN7850 Wi-Fi"
 need CONFIG_BT_QCA               m "WCN7850 Bluetooth"
+need CONFIG_BT_RFCOMM            m "Bluetooth RFCOMM (HFP/HSP headset mic)"
+need CONFIG_BT_BNEP              m "Bluetooth PAN networking"
+need CONFIG_INPUT_UINPUT         m "AVRCP headset controls"
+need CONFIG_UHID                 m "BLE HID keyboards/mice"
+# UEFI variables and RTC (via QSEECOM allowlist patch)
+need CONFIG_QCOM_QSEECOM         y "QSEECOM interface"
+need CONFIG_QCOM_QSEECOM_UEFISECAPP y "UEFI variable storage (efivarfs)"
+need CONFIG_RTC_DRV_PM8XXX       m "PMK8350 RTC"
 
 exit $fail

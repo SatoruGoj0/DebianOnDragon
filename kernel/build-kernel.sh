@@ -15,6 +15,15 @@ if [ ! -f "$src/Makefile" ]; then
   rm -rf "$src/.git"
 fi
 
+if [ ! -f "$src/.debondragon-patched" ]; then
+  for p in "$here"/kernel/patches/*.patch; do
+    [ -f "$p" ] || continue
+    echo "Applying $(basename "$p")"
+    patch -d "$src" -p1 < "$p"
+  done
+  touch "$src/.debondragon-patched"
+fi
+
 # Add our board next to the upstream ones.
 cp "$here"/dts/*.dts "$here"/dts/*.dtsi "$src/arch/arm64/boot/dts/qcom/"
 mk=$src/arch/arm64/boot/dts/qcom/Makefile

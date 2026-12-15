@@ -33,3 +33,20 @@ DEBONDRAGON_DEFAULT_KERNEL=
 # has been saved yet is the boot brightness raised to at least this percent
 # of maximum (0 disables it).
 DEBONDRAGON_MIN_BRIGHTNESS=30
+
+# Second M.2 NVMe slot (pcie3): "off" (default) or "on".
+# The 83N3 ships with this slot empty; turning it on unconditionally can fail
+# link training and leave the PHY powered on systems without a second drive.
+# Set to "on" if you installed a second NVMe SSD, then apply with:
+#   sudo debondragon-dtb-sync
+# Local DTB fixups can also be placed as executable scripts in
+# /etc/debondragon/dtb-fixups.d/ (called with <dtb-path> <kernel-release>).
+DEBONDRAGON_NVME2=off
+
+# Mute and volume key helper (debondragon-volkeys): "auto" (default), "on", "off".
+#   auto  Handles mute/volume keys in XFCE and compositors like Hyprland, and
+#         skips sessions whose desktop handles them natively (KDE, GNOME, etc.)
+#         to avoid double key presses.
+#   on    Always handle mute/volume keys regardless of desktop environment.
+#   off   Disable debondragon-volkeys handling.
+DEBONDRAGON_VOLKEYS=auto
