@@ -93,6 +93,13 @@ expect "left speaker prefix" "$(prop $swr0/speaker@0,0 sound-name-prefix)" "Spkr
 expect "right speaker prefix" "$(prop $swr0/speaker@0,1 sound-name-prefix)" "SpkrRight"
 expect "left speaker port map" "$(fdtget -t u "$dtb" "$swr0/speaker@0,0" qcom,port-mapping 2>/dev/null)" "1 2 3 7 10 13"
 expect "right speaker port map" "$(fdtget -t u "$dtb" "$swr0/speaker@0,1" qcom,port-mapping 2>/dev/null)" "4 5 6 7 11 13"
+# Each amp has its own SD_N: LPI gpio 12 (left) and 13 (right). With 12 on
+# both, the right amp never attaches and the right speaker is silent.
+lpi=$(fdtget -t x "$dtb" /soc@0/pinctrl@6e80000 phandle 2>/dev/null)
+expect "left speaker SD_N on LPI gpio 12" "$(fdtget -t x "$dtb" "$swr0/speaker@0,0" reset-gpios 2>/dev/null)" "$lpi c 1"
+expect "right speaker SD_N on LPI gpio 13" "$(fdtget -t x "$dtb" "$swr0/speaker@0,1" reset-gpios 2>/dev/null)" "$lpi d 1"
+# The DMICs are powered by the VA macro's vdd-micb (LDO1_B), not a WCD bias.
+expect "internal mics on vdd-micb" "$(fdtget "$dtb" /sound audio-routing 2>/dev/null | grep -o 'vdd-micb' | wc -l)" "2"
 expect "headset SoundWire (swr1) on" "$(node_status /soc@0/soundwire@6ad0000)" "okay"
 # Series 6: CPU zones must throttle before the 115 °C critical shutdown.
 # Cluster 0 (cpu0–3) and cluster 1 (cpu4–7) each share one SCMI domain.

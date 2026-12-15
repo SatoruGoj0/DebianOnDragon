@@ -50,8 +50,9 @@ Working.
 | Fan / EC thermal control | **Experimental** | series 6 | `qcom-hamoa-ec` stays blacklisted. Series 6 throttles the CPUs at 75 °C and the GPU at 85 °C. Support 0.5.1 wrote a fan-1 curve capped at 4000 rpm; at 73.8 °C the fan was still at 0 rpm. Support 0.5.2 reads that curve back. It does not write debug mode, the profile, or EC enable. Not yet confirmed to spin |
 | SoC temperature sensors | **Working** | v0.1.0 | Zones read on hardware. Series 5, light use: every SoC zone 59–63 °C while the battery was 30 °C and the PMICs 37 °C |
 | Headphones | **Working** | v0.4.0 | Kernel series 5, support 0.4.0, on the 83N3: the Headphones sink appears and playback works. Class-AB on the WCD9385. Needs the device ADSP firmware |
-| Headset mic, internal mics | **Experimental** | v0.4.0 | The capture PCMs are in the profile (`hw:0,2` headset, `hw:0,3` internal). Not confirmed on hardware yet |
-| Internal speakers | **Working** | v0.4.0 | Kernel series 5 on the 83N3: `speaker-test` plays Front Left. Front Right is silent on this unit in Debian and in Windows, so that speaker is a hardware fault. PA volume is capped at 0 dB; there is no active speaker protection. Keep the volume moderate |
+| Internal mics | **Working** | next | VA-macro DMICs on `hw:0,3`, powered by LDO1_B through the VA macro's `vdd-micb`. Verified on the 83N3: real signal, and a test tone from the speaker recorded ~50 dB above the noise floor |
+| Headset mic | **Experimental** | v0.4.0 | The capture PCM is in the profile (`hw:0,2`). Not confirmed on hardware yet |
+| Internal speakers | **Working** | next | Both speakers verified on the 83N3. The right amp's shutdown line is LPI gpio 13, not 12 like the left; with 12 it never attached and the right speaker was silent. PA volume is capped at 0 dB; there is no active speaker protection. Keep the volume moderate |
 | Mute, volume down, volume up (F1/F2/F3) | **Experimental** | series 6 | On the 83N3 these keys arrive on the typing-keyboard node (`platform-a84000.i2c-event-kbd`, mode 660, `root:input`). Support 0.5.1 runs as root but treated logind session 2 (Hyprland on seat0) as inactive, because `ACTIVE=` in the seat file is the session id. Support 0.5.2 uses `loginctl show-seat seat0 -p ActiveSession`. Not confirmed on hardware yet |
 | USB-A ports (2, multiport controller) | **Working** | v0.1.0 | Both ports used on hardware (mouse, install stick); USB 3 lanes enabled, speed not yet measured |
 | USB-C port (`usb_1_ss0`) | **Untested** | v0.1.0 | The controller comes up. The 83N3 has one USB-C port: the CRD's second port controller (`usb_1_ss1`) carries the fingerprint reader instead. The CRD retimers don't answer, so role switching / alt mode don't work |
@@ -64,15 +65,12 @@ Working.
 
 ## Remaining hardware (after v0.4.0)
 
-- **Microphones**: headset mic and internal mics are in the profile and
-  have not been confirmed on hardware.
+- **Headset mic**: in the profile, not confirmed on hardware.
 - **Mute and volume keys**: support 0.5.2 runs them as root and takes the
   uid from the seat's active session
   (`systemctl is-active debondragon-volkeys.service`). Confirm with the
   steps in docs/hardware-testing.md. Do not add your user to group `input`.
 - **HDMI audio** stays silent: the T14s topology has no DisplayPort graphs.
-- **This unit's right speaker** is dead in Windows as well. That is a
-  hardware fault, not a missing channel in the driver.
 - **USB-C retimers**: the CRD retimers don't answer, so role switching and
   DP alt mode don't work. The 83N3 has one USB-C port (`usb_1_ss0`); the
   CRD's second port controller (`usb_1_ss1`) is wired to the fingerprint
